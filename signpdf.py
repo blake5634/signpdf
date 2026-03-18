@@ -7,7 +7,18 @@ import time
 import argparse
 import re
 import tempfile
-import PyPDF2
+# PyPDF2 was abandoned in 2023; pypdf is its official maintained successor (same original author,
+# actively developed, better xref/cross-reference stream handling, bug fixes ongoing).
+# The alias 'as PyPDF2' means every PdfReader/PdfWriter call in this file works without change.
+import pypdf as PyPDF2
+
+# pikepdf is a Python wrapper around the libqpdf C++ library — the same engine used by the
+# 'qpdf' command-line tool.  It is much more tolerant of malformed PDFs than pypdf, and is used
+# here to pre-normalise the input file (rebuild broken xref tables, resolve zero-offset ghost
+# objects, etc.) before handing a clean byte stream to pypdf for signing.
+import pikepdf
+
+import io
 import datetime
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter, landscape
@@ -256,7 +267,16 @@ def sign_pdf(args):
     if args.text:
         sigtext = input('Please enter the desired text:')
 
-    pdf_fh = open(args.pdf, 'rb')
+    # Normalise the input PDF through pikepdf first.
+    # This rebuilds the xref table, fixing zero-offset ghost objects (and similar
+    # structural quirks) that cause pypdf to crash during writer._sweep_indirect_references.
+    # pikepdf uses libqpdf under the hood and is very tolerant of malformed PDFs.
+    _normalized_buf = io.BytesIO()
+    with pikepdf.open(args.pdf) as _pk:
+        _pk.save(_normalized_buf)
+    _normalized_buf.seek(0)
+
+    pdf_fh = _normalized_buf       # pypdf reads from the clean in-memory copy
     sig_tmp_fh = None
 
     pdf = PyPDF2.PdfReader(pdf_fh)
@@ -280,7 +300,8 @@ def sign_pdf(args):
             # get user to click locations
             locs, orientationmode = get_locations(args,page,sigtext)
             (r1,c1) = locs[0]  # sig location
-            placement_offset = 52  # guesswork to fix output   Jan 26
+            # placement_offset = 52  # guesswork to fix output   Jan 26
+            placement_offset =   0  # guesswork to fix output   Mar 26
             yshift = sig_descender_offset()
             if args.date:
                 (r2,c2) = locs[1]  # date location
@@ -315,6 +336,7 @@ def sign_pdf(args):
         writer.add_page(page)
 
     with open(output_filename, 'wb') as fh:
+        print('opened: ', output_filename,flush=True)
         writer.write(fh)
 
     for handle in [pdf_fh, sig_tmp_fh]:
