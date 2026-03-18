@@ -313,7 +313,7 @@ def sign_pdf(args):
             draw_r1 = r1
             drc1 = c1-yshift+placement_offset
             if args.text:  # we are placing text instead of the signature
-                c.drawString(draw_r1,drc1, sigtext)
+                c.drawString(draw_r1,drc1+yshift, sigtext)
             else:
                 print('drawing sig img: ', draw_r1, drc1 )
                 c.drawImage(sig_img_name, draw_r1, drc1 , width, height, mask='auto')
